@@ -1,6 +1,8 @@
 import {renderToStaticMarkup} from 'react-dom/server';
 import PhaserWorld from './PhaserWorld';
-import {memo,useMemo,useEffect,useRef,useState} from 'react';
+import {memo,useMemo,useEffect,useRef,useState,type CSSProperties} from 'react';
+import {ControlSettings,DEFAULT_UI,type UiPreferences} from '../UiPreferences';
+import './game-ui.css';
 import {CharacterCreator,CharacterArt,readCharacter,type CharacterAppearance} from '../CharacterSystem';
 import {ElliePortrait} from '../ElliePortrait';
 import {WORLD_ART} from './assets';
@@ -11,6 +13,10 @@ import {WalkingSprite} from './WalkingSprite';
 import {cameraFor,FACTORY_INTERIOR,movePlayer,STARTER_WORLD,withinReach,type Player,type Vector} from './engine';
 
 const VIEW={x:768,y:470};
+function responsiveView(width:number,height:number):Vector{
+ const aspect=width/Math.max(1,height);
+ return aspect<1?{x:Math.max(1,Math.round(640*aspect)),y:640}:{x:768,y:Math.max(1,Math.round(768/aspect))};
+}
 const DOOR_OUT={x:390,y:431};
 const DOOR_IN={x:510,y:628};
 const ELLIE={x:520,y:510};
@@ -45,8 +51,12 @@ const Scenery=memo(function Scenery({scene,installedMachines}:{scene:Scene;insta
  <rect x="468" y="647" width="84" height="17" fill="#403b36" stroke="#f1c15e" strokeWidth="3"/><text x="510" y="632" textAnchor="middle" fontSize="13" fontWeight="bold" fill="#fff1a1">EXIT</text>
  </>}
 </>;});
-export default function RebuildApp(){
- const [owner,setOwner]=useState<CharacterAppearance|null>(()=>readCharacter());
+export default function RebuildApp({startNew=false,active=true,onTitle,preferences=DEFAULT_UI,onPreferencesChange=()=>{}}:{startNew?:boolean;active?:boolean;onTitle?:()=>void;preferences?:UiPreferences;onPreferencesChange?:(v:UiPreferences)=>void}={}){
+ const [panel,setPanel]=useState<'pause'|'controls'|'journal'|null>(null);
+ const [objectiveOpen,setObjectiveOpen]=useState(true);
+ const stageRef=useRef<HTMLElement>(null);
+ const [view,setView]=useState(()=>typeof window==='undefined'?VIEW:responsiveView(window.innerWidth,window.innerHeight));
+ const [owner,setOwner]=useState<CharacterAppearance|null>(()=>startNew?null:readCharacter());
  const [scene,setScene]=useState<Scene>('yard');
  const [installedMachines,setInstalledMachines]=useState<number[]>([]);
  const purchaseMachine=(index:number)=>{if(installedMachines.includes(index))return;setInstalledMachines(current=>[...current,index]);setObjective('Your machine is installed! Explore the factory or buy another machine.');setDialogue(null);};
@@ -70,7 +80,15 @@ export default function RebuildApp(){
  const sceneRef=useRef(scene);sceneRef.current=scene;
  const dialogueRef=useRef(dialogue);dialogueRef.current=dialogue;
  const world=scene==='yard'?STARTER_WORLD:FACTORY_INTERIOR;
- const camera=cameraFor(player.position,VIEW,world);
+ const camera=cameraFor(player.position,view,world);
+ useEffect(()=>{
+  if(!owner||!active||!stageRef.current)return;
+  const node=stageRef.current;
+  const measure=()=>{const {width,height}=node.getBoundingClientRect();if(width>0&&height>0){const next=responsiveView(width,height);setView(old=>old.x===next.x&&old.y===next.y?old:next);}};
+  measure();
+  const observer=new ResizeObserver(measure);observer.observe(node);
+  return()=>observer.disconnect();
+ },[owner,active]);
  const nearEllie=scene==='yard'&&withinReach(player.position,ELLIE,72);
  const nearDoor=withinReach(player.position,scene==='yard'?DOOR_OUT:DOOR_IN,65);
  const interact=()=>{
@@ -86,12 +104,14 @@ export default function RebuildApp(){
  };
  const interactRef=useRef(interact);interactRef.current=interact;
  useEffect(()=>{
-  if(!owner)return;
-  const down=(e:KeyboardEvent)=>{if(/INPUT|TEXTAREA|SELECT/.test((e.target as HTMLElement)?.tagName||''))return;
+  if(!owner||!active||panel)return;
+  const down=(e:KeyboardEvent)=>{if(e.altKey||e.ctrlKey||e.metaKey||/INPUT|TEXTAREA|SELECT/.test((e.target as HTMLElement)?.tagName||''))return;
+   if(e.key==='Escape'){e.preventDefault();if(!e.repeat)setPanel('pause');return;}
+   if(dialogueRef.current&&e.key.toLowerCase()!=='e')return;
    const k=e.key.toLowerCase();if(['w','a','s','d','arrowup','arrowdown','arrowleft','arrowright'].includes(k)){keys.current.add(k);e.preventDefault();}
    if(k==='e'&&!e.repeat){interactRef.current();e.preventDefault();}};
   const up=(e:KeyboardEvent)=>keys.current.delete(e.key.toLowerCase());
-  const blur=()=>{keys.current.clear();joystick.current={x:0,y:0};setThumb({x:0,y:0});};
+  const blur=()=>{keys.current.clear();joystick.current={x:0,y:0};pointer.current=null;setThumb({x:0,y:0});};
   window.addEventListener('keydown',down);window.addEventListener('keyup',up);window.addEventListener('blur',blur);
   let frame=0,last=performance.now();
   const tick=(now:number)=>{const dt=Math.min((now-last)/1000,.05);last=now;
@@ -111,32 +131,52 @@ export default function RebuildApp(){
    if(walkingRef.current!==moving){walkingRef.current=moving;setWalking(moving);}
    frame=requestAnimationFrame(tick);};
   frame=requestAnimationFrame(tick);
-  return()=>{cancelAnimationFrame(frame);window.removeEventListener('keydown',down);window.removeEventListener('keyup',up);window.removeEventListener('blur',blur);};
- },[owner]);
- const stickMove=(x:number,y:number)=>{const rect=stickRef.current?.getBoundingClientRect();if(!rect)return;const dx=x-rect.left-rect.width/2,dy=y-rect.top-rect.height/2;const d=Math.hypot(dx,dy),scale=d>40?40/d:1;const p={x:dx*scale,y:dy*scale};setThumb(p);joystick.current={x:p.x/40,y:p.y/40};};
+  return()=>{keys.current.clear();joystick.current={x:0,y:0};pointer.current=null;cancelAnimationFrame(frame);window.removeEventListener('keydown',down);window.removeEventListener('keyup',up);window.removeEventListener('blur',blur);};
+ },[owner,active,panel]);
+ useEffect(()=>{
+  if(panel||dialogue||transitioning||!active){keys.current.clear();joystick.current={x:0,y:0};pointer.current=null;setThumb({x:0,y:0});setWalking(false);walkingRef.current=false;}
+ },[panel,dialogue,transitioning,active]);
+ useEffect(()=>{
+  if(!panel||!active)return;
+  const close=(e:KeyboardEvent)=>{if(e.key==='Escape'){e.preventDefault();setPanel(panel==='pause'?null:'pause');}};
+  window.addEventListener('keydown',close);return()=>window.removeEventListener('keydown',close);
+ },[panel,active]);
+ const stickMove=(x:number,y:number)=>{const rect=stickRef.current?.getBoundingClientRect();if(!rect)return;const dx=x-rect.left-rect.width/2,dy=y-rect.top-rect.height/2;const radius=rect.width*.32,d=Math.hypot(dx,dy),scale=d>radius?radius/d:1;const p={x:dx*scale,y:dy*scale};setThumb(p);joystick.current=d<5?{x:0,y:0}:{x:p.x/radius,y:p.y/radius};};
  const stickStop=()=>{pointer.current=null;setThumb({x:0,y:0});joystick.current={x:0,y:0};};
  const background=useMemo(()=>renderToStaticMarkup(<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="768" viewBox="0 0 1024 768"><Scenery scene={scene} installedMachines={installedMachines}/></svg>),[scene,installedMachines]);
  const character=useMemo(()=>owner?renderToStaticMarkup(<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64" viewBox="0 0 64 64"><WalkingSprite appearance={owner} direction={player.facing} frame={walkFrame} moving={walking}/></svg>):'',[owner,player.facing,walkFrame,walking]);
- if(!owner)return <main style={{padding:24,background:'#172530',minHeight:'100vh',color:'#fff'}}><CharacterCreator onDone={setOwner}/></main>;
- return <main style={{background:'#15232b',color:'#f7ebd1',minHeight:'100vh',padding:16,fontFamily:'system-ui,sans-serif'}}>
- <header style={{display:'flex',justifyContent:'space-between',alignItems:'center',gap:12,flexWrap:'wrap'}}><h1>ORE & ORDER <small style={{fontSize:12}}>2.0 · NEW PIXEL ART</small></h1><span>{owner.name} · {scene==='yard'?'Factory yard':'Factory interior'}</span></header>
- <p role="status">Objective: {objective}</p>
- <div style={{maxWidth:950,margin:'auto',position:'relative',border:'4px solid #a97e46',overflow:'hidden'}}>
- <PhaserWorld background={background} character={character} position={player.position} camera={camera}/>
-
- {transitioning&&<div aria-live="polite" style={{position:'absolute',inset:0,background:'#0a1119',opacity:.8,display:'grid',placeItems:'center',color:'#fff4d0',fontWeight:800}}>Entering {scene==='factory'?'factory':'yard'}…</div>}
- {dialogue&&<div role="dialog" style={{position:'absolute',bottom:8,left:8,right:8,background:'#17232ff2',padding:12,display:'flex',alignItems:'center',gap:12,border:'2px solid #d6ad60'}}><ElliePortrait size={64}/><p style={{flex:1}}>{dialogue}</p><button onClick={interact}>Continue</button></div>}
- </div>
- <div style={{maxWidth:950,margin:'12px auto',display:'flex',justifyContent:'space-between',alignItems:'center',gap:12}}>
- <div><div>WASD / arrows · E to interact</div><div>{nearEllie?'Ellie nearby':nearMachineBay>=0&&!installedMachines.includes(nearMachineBay)?'Machine bay ready · press E to install':nearDoor?'Entrance nearby':'Explore the yard'}</div></div>
- <button type="button" onClick={interact} disabled={transitioning||(!dialogue&&!nearEllie&&!nearDoor&&!(nearMachineBay>=0&&!installedMachines.includes(nearMachineBay)))}>Interact · E</button>
- <div ref={stickRef} aria-label="Mobile movement joystick" style={{touchAction:'none',width:100,height:100,border:'3px solid #d6ad60',borderRadius:'50%',position:'relative',background:'#2e3c47'}}
- onPointerDown={e=>{if(pointer.current!==null)return;pointer.current=e.pointerId;e.currentTarget.setPointerCapture(e.pointerId);stickMove(e.clientX,e.clientY);}}
- onPointerMove={e=>{if(pointer.current===e.pointerId)stickMove(e.clientX,e.clientY);}}
- onPointerUp={stickStop} onPointerCancel={stickStop} onLostPointerCapture={stickStop}>
- <div style={{position:'absolute',left:36,top:36,width:28,height:28,borderRadius:'50%',background:'#d6ad60',transform:`translate(${thumb.x}px,${thumb.y}px)`}}/></div>
- </div>
-
- <details><summary>Character preview</summary><CharacterArt appearance={owner} size={80}/></details>
+ if(!owner)return <main className="oo-creator"><div className="oo-creator-inner">{onTitle&&<button className="oo-button" onClick={onTitle}>‹ Title menu</button>}<CharacterCreator onDone={setOwner}/></div></main>;
+ const availableMachine=nearMachineBay>=0&&!installedMachines.includes(nearMachineBay);
+ const action=availableMachine?'Install '+STARTER_NAMES[nearMachineBay]:nearEllie?'Talk to Ellie':nearDoor?(scene==='yard'?'Enter factory':'Leave factory'):null;
+ const controlsVisible=!panel&&!dialogue&&!transitioning;
+ const opacity=Math.min(.85,preferences.joystickOpacity/100+(walking?.20:0));
+ const area=scene==='yard'?'Factory yard':'Factory interior';
+ return <main ref={stageRef} className="oo-game" aria-label="Ore and Order">
+  <div className="oo-world"><PhaserWorld background={background} character={character} position={player.position} camera={camera} view={view}/></div>
+  <div className="oo-hud">
+   <div className="oo-hud-row">
+    <div className="oo-location"><span className="oo-indicator" aria-hidden="true"/> <span>{area}</span></div>
+    <div className="oo-built" aria-label={installedMachines.length+' of 3 machines installed'}><strong>{installedMachines.length}/3</strong><span> machines</span></div>
+    <button className="oo-pause-icon" type="button" aria-label="Pause menu" onClick={()=>setPanel('pause')} disabled={!!dialogue||transitioning}><span aria-hidden="true">Ⅱ</span></button>
+   </div>
+   <button type="button" className="oo-objective" aria-expanded={objectiveOpen} onClick={()=>setObjectiveOpen(v=>!v)}><span className="oo-objective-mark" aria-hidden="true">◆</span><span role="status">{objectiveOpen?objective:'Objective'}</span><span className="oo-chevron" aria-hidden="true">{objectiveOpen?'⌃':'⌄'}</span></button>
+  </div>
+  {controlsVisible&&<div className={'oo-controls oo-stick-'+preferences.joystickSide}>
+   {action&&<button type="button" className="oo-action" onClick={interact}>{action}<kbd>E</kbd></button>}
+   {preferences.showJoystick&&<div ref={stickRef} className="oo-joystick" aria-label="Mobile movement joystick" role="group" style={{'--stick-opacity':opacity,'--knob-opacity':Math.min(1,opacity+.15)} as CSSProperties}
+    onPointerDown={e=>{if(pointer.current!==null)return;e.preventDefault();pointer.current=e.pointerId;e.currentTarget.setPointerCapture(e.pointerId);stickMove(e.clientX,e.clientY);}}
+    onPointerMove={e=>{if(pointer.current===e.pointerId)stickMove(e.clientX,e.clientY);}}
+    onPointerUp={e=>{if(pointer.current===e.pointerId)stickStop();}} onPointerCancel={e=>{if(pointer.current===e.pointerId)stickStop();}} onLostPointerCapture={e=>{if(pointer.current===e.pointerId)stickStop();}}>
+    <div className="oo-joystick-base"/><div className="oo-joystick-thumb" style={{transform:`translate(calc(-50% + ${thumb.x}px),calc(-50% + ${thumb.y}px))`}}/>
+   </div>}
+  </div>}
+  {transitioning&&<div className="oo-transition" role="status">Entering {scene==='factory'?'factory':'yard'}…</div>}
+  {dialogue&&<section className="oo-dialogue" role="dialog" aria-label="Dialogue"><div className="oo-dialogue-portrait"><ElliePortrait size={64}/></div><div className="oo-dialogue-text"><strong>Ellie</strong><p>{dialogue}</p><button className="oo-button oo-gold" type="button" onClick={interact}>Continue <span aria-hidden="true">›</span></button></div></section>}
+  {panel&&<div className="oo-modal-shade"><section role="dialog" aria-modal="true" aria-label={panel==='pause'?'Paused':panel==='controls'?'Controls':'Factory journal'} className="oo-modal">
+   <div className="oo-modal-heading"><h2>{panel==='pause'?'Paused':panel==='controls'?'Controls':'Factory journal'}</h2><button className="oo-close" type="button" aria-label="Close menu" onClick={()=>setPanel(null)} autoFocus>×</button></div>
+   {panel==='pause'?<><button className="oo-button oo-gold" onClick={()=>setPanel(null)}>Resume</button><button className="oo-button" onClick={()=>setPanel('journal')}>Factory journal</button><button className="oo-button" onClick={()=>setPanel('controls')}>Controls</button>{onTitle&&<button className="oo-button" onClick={()=>{setPanel(null);onTitle();}}>Title menu</button>}</>:
+    panel==='controls'?<><ControlSettings value={preferences} onChange={onPreferencesChange}/><button className="oo-button" onClick={()=>setPanel('pause')}>‹ Back</button></>:
+    <><div className="oo-journal-owner"><CharacterArt appearance={owner} size={48}/><div><strong>{owner.name}</strong><p>{area}</p></div></div><div className="oo-journal-entry"><small>Current objective</small><p>{objective}</p></div><div className="oo-journal-entry"><small>Installed machinery</small>{STARTER_NAMES.map((name,i)=><div className="oo-machine-status" key={name}><span>{name}</span><span className={installedMachines.includes(i)?'oo-ready':''}>{installedMachines.includes(i)?'Installed':'Empty bay'}</span></div>)}</div><button className="oo-button" onClick={()=>setPanel('pause')}>‹ Back</button></>}
+  </section></div>}
  </main>;
 }

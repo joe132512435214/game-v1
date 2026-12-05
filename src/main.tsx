@@ -1,6 +1,6 @@
 import { StrictMode, Component, type ErrorInfo, type ReactNode } from 'react';
 import { createRoot } from 'react-dom/client';
-import RebuildApp from './rebuild/RebuildApp';
+import TitleGate from './TitleGate';
 import './index.css';
 
 type BoundaryState = { error: Error | null };
@@ -23,6 +23,6 @@ class GameErrorBoundary extends Component<{children:ReactNode}, BoundaryState> {
 }
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
-    <GameErrorBoundary><RebuildApp /></GameErrorBoundary>
+    <GameErrorBoundary><TitleGate /></GameErrorBoundary>
   </StrictMode>
 );
