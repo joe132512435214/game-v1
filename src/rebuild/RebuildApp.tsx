@@ -45,8 +45,8 @@ const Scenery=memo(function Scenery({scene,installedMachines}:{scene:Scene;insta
  <rect x="468" y="647" width="84" height="17" fill="#403b36" stroke="#f1c15e" strokeWidth="3"/><text x="510" y="632" textAnchor="middle" fontSize="13" fontWeight="bold" fill="#fff1a1">EXIT</text>
  </>}
 </>;});
-export default function RebuildApp(){
- const [owner,setOwner]=useState<CharacterAppearance|null>(()=>readCharacter());
+export default function RebuildApp({startNew=false,active=true,onTitle}:{startNew?:boolean;active?:boolean;onTitle?:()=>void}={}){
+ const [owner,setOwner]=useState<CharacterAppearance|null>(()=>startNew?null:readCharacter());
  const [scene,setScene]=useState<Scene>('yard');
  const [installedMachines,setInstalledMachines]=useState<number[]>([]);
  const purchaseMachine=(index:number)=>{if(installedMachines.includes(index))return;setInstalledMachines(current=>[...current,index]);setObjective('Your machine is installed! Explore the factory or buy another machine.');setDialogue(null);};
@@ -86,7 +86,7 @@ export default function RebuildApp(){
  };
  const interactRef=useRef(interact);interactRef.current=interact;
  useEffect(()=>{
-  if(!owner)return;
+  if(!owner||!active)return;
   const down=(e:KeyboardEvent)=>{if(/INPUT|TEXTAREA|SELECT/.test((e.target as HTMLElement)?.tagName||''))return;
    const k=e.key.toLowerCase();if(['w','a','s','d','arrowup','arrowdown','arrowleft','arrowright'].includes(k)){keys.current.add(k);e.preventDefault();}
    if(k==='e'&&!e.repeat){interactRef.current();e.preventDefault();}};
@@ -111,15 +111,15 @@ export default function RebuildApp(){
    if(walkingRef.current!==moving){walkingRef.current=moving;setWalking(moving);}
    frame=requestAnimationFrame(tick);};
   frame=requestAnimationFrame(tick);
-  return()=>{cancelAnimationFrame(frame);window.removeEventListener('keydown',down);window.removeEventListener('keyup',up);window.removeEventListener('blur',blur);};
- },[owner]);
+  return()=>{keys.current.clear();joystick.current={x:0,y:0};pointer.current=null;cancelAnimationFrame(frame);window.removeEventListener('keydown',down);window.removeEventListener('keyup',up);window.removeEventListener('blur',blur);};
+ },[owner,active]);
  const stickMove=(x:number,y:number)=>{const rect=stickRef.current?.getBoundingClientRect();if(!rect)return;const dx=x-rect.left-rect.width/2,dy=y-rect.top-rect.height/2;const d=Math.hypot(dx,dy),scale=d>40?40/d:1;const p={x:dx*scale,y:dy*scale};setThumb(p);joystick.current={x:p.x/40,y:p.y/40};};
  const stickStop=()=>{pointer.current=null;setThumb({x:0,y:0});joystick.current={x:0,y:0};};
  const background=useMemo(()=>renderToStaticMarkup(<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="768" viewBox="0 0 1024 768"><Scenery scene={scene} installedMachines={installedMachines}/></svg>),[scene,installedMachines]);
  const character=useMemo(()=>owner?renderToStaticMarkup(<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64" viewBox="0 0 64 64"><WalkingSprite appearance={owner} direction={player.facing} frame={walkFrame} moving={walking}/></svg>):'',[owner,player.facing,walkFrame,walking]);
- if(!owner)return <main style={{padding:24,background:'#172530',minHeight:'100vh',color:'#fff'}}><CharacterCreator onDone={setOwner}/></main>;
+ if(!owner)return <main style={{padding:24,background:'#172530',minHeight:'100vh',color:'#fff'}}>{onTitle&&<button onClick={onTitle}>Title menu</button>}<CharacterCreator onDone={setOwner}/></main>;
  return <main style={{background:'#15232b',color:'#f7ebd1',minHeight:'100vh',padding:16,fontFamily:'system-ui,sans-serif'}}>
- <header style={{display:'flex',justifyContent:'space-between',alignItems:'center',gap:12,flexWrap:'wrap'}}><h1>ORE & ORDER <small style={{fontSize:12}}>2.0 · NEW PIXEL ART</small></h1><span>{owner.name} · {scene==='yard'?'Factory yard':'Factory interior'}</span></header>
+ <header style={{display:'flex',justifyContent:'space-between',alignItems:'center',gap:12,flexWrap:'wrap'}}><h1>ORE & ORDER <small style={{fontSize:12}}>2.0 · NEW PIXEL ART</small></h1><span>{owner.name} · {scene==='yard'?'Factory yard':'Factory interior'}</span>{onTitle&&<button onClick={onTitle}>Title menu</button>}</header>
  <p role="status">Objective: {objective}</p>
  <div style={{maxWidth:950,margin:'auto',position:'relative',border:'4px solid #a97e46',overflow:'hidden'}}>
  <PhaserWorld background={background} character={character} position={player.position} camera={camera}/>
