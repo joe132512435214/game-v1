@@ -2,7 +2,7 @@ import Phaser from 'phaser';
 import {useEffect,useRef} from 'react';
 import type {Vector} from './engine';
 
-type Props={background:string;character:string;position:Vector;camera:Vector};
+type Props={background:string;character:string;position:Vector;camera:Vector;view:Vector};
 export default function PhaserWorld(props:Props){
  const host=useRef<HTMLDivElement>(null);
  const latest=useRef(props);latest.current=props;
@@ -45,14 +45,15 @@ export default function PhaserWorld(props:Props){
    create(){this.cameras.main.setBounds(0,0,1024,768);}
    update(){
     const p=latest.current;
+    if(this.scale.gameSize.width!==p.view.x||this.scale.gameSize.height!==p.view.y){this.scale.setGameSize(p.view.x,p.view.y);this.cameras.main.setSize(p.view.x,p.view.y);}
     if(p.background!==this.previousGround){this.previousGround=p.background;this.loadArt('ground',p.background);}
     if(p.character!==this.previousActor){this.previousActor=p.character;this.loadArt('actor',p.character);}
     this.actor?.setPosition(p.position.x-16,p.position.y-40);
     this.cameras.main.setScroll(p.camera.x,p.camera.y);
    }
   }
-  const game=new Phaser.Game({type:Phaser.AUTO,parent:host.current,width:768,height:470,pixelArt:true,roundPixels:true,backgroundColor:'#343139',scale:{mode:Phaser.Scale.FIT,autoCenter:Phaser.Scale.CENTER_BOTH},scene:WorldScene,audio:{noAudio:true}});
+  const game=new Phaser.Game({type:Phaser.AUTO,parent:host.current,width:latest.current.view.x,height:latest.current.view.y,pixelArt:true,roundPixels:true,backgroundColor:'#343139',scale:{mode:Phaser.Scale.FIT,autoCenter:Phaser.Scale.CENTER_BOTH},scene:WorldScene,audio:{noAudio:true}});
   return()=>{disposed=true;game.destroy(true);};
  },[]);
- return <div ref={host} style={{width:'100%',aspectRatio:'768 / 470',overflow:'hidden'}} aria-label="GPU-rendered factory world"/>;
+ return <div ref={host} style={{width:'100%',height:'100%',overflow:'hidden'}} aria-label="GPU-rendered factory world"/>;
 }
